@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>CTAS Triage Helper</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+  /* Clinical single-light look: dense form left, sticky level card right; phone = stacked + bottom level bar */
+  :root{color-scheme:light;
+    --bg:#f4f6f8; --card:#fff; --ink:#1b2430; --muted:#5d6b7a; --line:#dde3ea; --accent:#0f5f8c;
+    --l1:#1f4fd1; --l2:#d42a2a; --l3:#e9b500; --l4:#1c9a4a; --l5:#ffffff;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Segoe UI,system-ui,-apple-system,Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:15px;line-height:1.4}
+  header{background:#12324a;color:#fff;padding-block:12px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+  header h1{font-size:18px;margin:0;font-weight:600}
+  header .sub{font-size:12px;opacity:.8}
+  .hdr-right{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .seg{display:inline-flex;border:1px solid rgba(255,255,255,.5);border-radius:8px;overflow:hidden}
+  .seg button{background:transparent;color:#fff;border:0;padding:7px 14px;font:inherit;cursor:pointer}
+  .seg button.on{background:#fff;color:#12324a;font-weight:600}
+  .btn{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:8px;padding:7px 14px;font:inherit;cursor:pointer}
+  .btn:hover{border-color:var(--accent)}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .warn{background:#fff4d6;border-bottom:1px solid #f0d98a;color:#5c4400;padding-block:8px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));font-size:13px}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:18px;padding-block:18px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));max-width:1300px;margin:0 auto}
+  main>div{min-width:0}
+  .mini{display:none}
+  @media (max-width:900px){
+    main{grid-template-columns:1fr}.result-col{order:-1}
+    .mini{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:20;align-items:center;justify-content:space-between;gap:10px;
+      padding-top:10px;padding-bottom:calc(10px + env(safe-area-inset-bottom,0px));padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
+      box-shadow:0 -2px 10px rgba(0,0,0,.18);font-weight:700;border:0;font:inherit;font-weight:700;text-align:left;cursor:pointer;width:100%}
+    .mini .m-l{font-size:20px}.mini .m-t{font-size:13px;font-weight:600}
+    .foot{padding-bottom:90px}
+  }
+  .copybox{width:100%;min-height:150px;margin-top:8px;font-family:Consolas,monospace;font-size:12px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+  .card h2{font-size:15px;margin:0 0 10px;display:flex;align-items:center;gap:8px}
+  .step{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--accent);color:#fff;font-size:13px}
+  .hint{color:var(--muted);font-size:13px;margin:0 0 10px}
+  input[type=text],input[type=number],textarea,select{font:inherit;padding:8px 10px;border:1px solid #c8d1db;border-radius:8px;background:#fff;color:var(--ink)}
+  input:focus,textarea:focus,select:focus{outline:2px solid #9cc7e4;border-color:var(--accent)}
+  #q{width:100%;font-size:17px;padding:12px 14px}
+  .results{margin-top:10px;display:flex;flex-direction:column;gap:6px}
+  .res{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:8px;padding:8px 10px;cursor:pointer;background:#fbfcfd;text-align:left;font:inherit;color:inherit;width:100%}
+  .res:hover,.res:focus{border-color:var(--accent);background:#eef6fb}
+  .res .cat{font-size:12px;color:var(--muted)}
+  .res .snip{font-size:12px;color:var(--muted);margin-top:2px}
+  .browse{margin-top:10px}
+  .browse summary{cursor:pointer;color:var(--accent);font-size:14px}
+  .catgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px 14px;margin-top:8px}
+  .catgrid h4{grid-column:1/-1;margin:10px 0 2px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+  .catgrid button{background:none;border:0;text-align:left;padding:3px 0;color:var(--accent);cursor:pointer;font:inherit;font-size:14px}
+  .chosen{display:flex;justify-content:space-between;align-items:center;background:#eef6fb;border:1px solid #b9d9ec;border-radius:8px;padding:10px 12px;margin-top:10px}
+  .chosen b{font-size:16px}
+  .mods{display:flex;flex-direction:column;gap:6px}
+  .opt{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:8px 10px;cursor:pointer;background:#fff}
+  .opt:hover{border-color:#9cc7e4}
+  .opt.on{border-color:var(--accent);background:#eef6fb}
+  .opt.hit{box-shadow:inset 3px 0 0 #e9b500}
+  .opt input{margin:0;width:18px;height:18px;flex:none}
+  .opt .txt{flex:1}
+  .pill{flex:none;display:inline-grid;place-items:center;min-width:28px;height:24px;padding:0 6px;border-radius:6px;font-weight:700;font-size:13px;border:1px solid transparent}
+  .p1{background:var(--l1);color:#fff}.p2{background:var(--l2);color:#fff}.p3{background:var(--l3);color:#1b1b1b}.p4{background:var(--l4);color:#fff}.p5{background:var(--l5);color:#1b1b1b;border-color:#9aa6b2}
+  details.pm{border:1px solid var(--line);border-radius:10px;margin-bottom:8px;background:#fff}
+  details.pm>summary{cursor:pointer;padding:10px 12px;font-weight:600;display:flex;justify-content:space-between;align-items:center;list-style:none}
+  details.pm>summary::-webkit-details-marker{display:none}
+  details.pm>summary::before{content:"▸";margin-right:8px;color:var(--muted)}
+  details.pm[open]>summary::before{content:"▾"}
+  details.pm .body{padding:0 12px 12px;display:flex;flex-direction:column;gap:6px}
+  .sumtag{font-weight:400;font-size:13px;color:var(--muted)}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:4px}
+  .row label{font-size:13px;color:var(--muted)}
+  .row input[type=number]{width:90px}
+  .auto{font-size:12px;color:#7a5a00;background:#fff4d6;border-radius:6px;padding:2px 8px}
+  /* result */
+  .result-col{position:relative}
+  .sticky{position:sticky;top:12px}
+  .lvl{border-radius:12px;padding:18px;text-align:center;border:2px solid transparent;transition:background .2s}
+  .lvl .num{font-size:56px;font-weight:800;line-height:1}
+  .lvl .name{font-size:18px;font-weight:700;margin-top:4px}
+  .lvl .time{font-size:14px;margin-top:4px}
+  .lvl .prov{font-size:12px;margin-top:8px;font-weight:600}
+  .lv0{background:#eef1f4;color:var(--muted);border-color:var(--line)}
+  .lv1{background:var(--l1);color:#fff}.lv2{background:var(--l2);color:#fff}.lv3{background:var(--l3);color:#1b1b1b}.lv4{background:var(--l4);color:#fff}.lv5{background:#fff;color:#1b1b1b;border-color:#9aa6b2}
+  .why{margin:12px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+  .why li{display:flex;gap:8px;align-items:flex-start;font-size:13px}
+  .why li.top{font-weight:600}
+  .why .src{color:var(--muted);font-weight:400}
+  .ovr{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
+  .ovr select,.ovr textarea{width:100%;margin-top:4px}
+  .ovr textarea{min-height:56px;resize:vertical}
+  .actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+  .toast{font-size:12px;color:var(--l4);margin-top:6px;min-height:16px}
+  .foot{font-size:12px;color:var(--muted);max-width:1300px;margin:0 auto;padding-top:0;padding-bottom:24px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+  .empty{color:var(--muted);font-size:14px}
+  :focus-visible{outline:2px solid #0f5f8c;outline-offset:2px}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>CTAS Triage Helper</h1>
+    <div class="sub">Draft v0.1 · based on the CTAS Interactive Quick Look Booklet 2025</div>
+  </div>
+  <div class="hdr-right">
+    <div class="seg" role="group" aria-label="Patient age group">
+      <button id="ageA" class="on" type="button">Adult</button>
+      <button id="ageP" type="button">Pediatric</button>
+    </div>
+    <button class="btn" id="reset" type="button">New patient</button>
+  </div>
+</header>
+<div class="warn"><b>Decision support only.</b> The triage nurse assigns the final CTAS level using clinical judgement. Draft logic, not yet validated for clinical use. Do not enter patient names or identifiers.</div>
+
+<main>
+  <div>
+    <section class="card">
+      <h2><span class="step">1</span>Chief complaint</h2>
+      <p class="hint">Type the complaint in your own words (e.g. "chest pain", "SOB", "fell hit head", "fever child", "PV bleeding pregnant").</p>
+      <input id="q" type="text" placeholder="Type the patient's complaint…" autocomplete="off" aria-label="Chief complaint">
+      <div class="results" id="results"></div>
+      <div id="chosen"></div>
+      <details class="browse">
+        <summary>Or browse all complaints by category</summary>
+        <div class="catgrid" id="catgrid"></div>
+      </details>
+    </section>
+
+    <section class="card" id="modCard">
+      <h2><span class="step">2</span>Complaint-specific modifiers</h2>
+      <div id="mods" class="empty">Choose a chief complaint first.</div>
+    </section>
+
+    <section class="card">
+      <h2><span class="step">3</span>Primary modifiers</h2>
+      <p class="hint">Check every one that applies. The highest acuity (lowest number) wins.</p>
+      <div id="primary"></div>
+    </section>
+  </div>
+
+  <aside class="result-col">
+    <div class="sticky">
+      <section class="card">
+        <div id="lvlBox" class="lvl lv0">
+          <div class="num">–</div>
+          <div class="name">No level yet</div>
+          <div class="time">Choose a complaint to start</div>
+        </div>
+        <ul class="why" id="why"></ul>
+        <div class="ovr">
+          <label for="ovr" style="font-size:13px;font-weight:600">Nurse's final level</label>
+          <select id="ovr">
+            <option value="">Accept suggested level</option>
+            <option value="1">Override → CTAS 1</option>
+            <option value="2">Override → CTAS 2</option>
+            <option value="3">Override → CTAS 3</option>
+            <option value="4">Override → CTAS 4</option>
+            <option value="5">Override → CTAS 5</option>
+          </select>
+          <textarea id="ovrWhy" placeholder="Reason for override (required if overriding)" hidden></textarea>
+        </div>
+        <div class="actions">
+          <button class="btn primary" id="copy" type="button">Copy triage summary</button>
+        </div>
+        <div class="toast" id="toast" aria-live="polite"></div>
+        <textarea class="copybox" id="copybox" readonly hidden aria-label="Triage summary"></textarea>
+      </section>
+    </div>
+  </aside>
+</main>
+<button class="mini lv0" id="mini" type="button" aria-label="Current CTAS level, tap to view details"><span class="m-l">CTAS –</span><span class="m-t">Choose a complaint</span></button>
+<p class="foot">CTAS© is the property of the Canadian Association of Emergency Physicians (CAEP). Level times shown are the standard CTAS targets for physician assessment. Re-triage if the patient's condition changes.</p>
+
+<script>
+"use strict";
+/* ---------- Data: [category, complaint, booklet default level, search keywords, [[modifier, level], ...]] ---------- */
+const DATA = [
+["Substance misuse","Substance Misuse/Intoxication",4,"drunk alcohol etoh intoxicated drugs high intox",[["High risk / unknown substance",2],["Uncertain flight or safety risk",2],["Moderate risk substance ingestion +/- multi-drug",3],["Known pharmaceutical drug, unknown therapeutic dose, normal VS",3],["Known pharmaceutical drug within therapeutic dose, normal VS",4]]],
+["Substance misuse","Overdose Ingestion",3,"overdose od poisoning took pills ingestion swallowed tablets toxic",[["Attempted suicide, clear plan",2],["High risk / unknown substance",2],["Uncertain flight / safety risk",2],["Moderate risk substance ingestion +/- multi-drug",3],["Suicidal ideation, no plan",3]]],
+["Substance misuse","Substance Withdrawal",4,"withdrawal detox dts shakes alcohol withdrawal",[["Actively seizing",1],["Severe anxiety / agitation",2],["Uncertain flight or safety risk",2],["Recent seizures, postictal, agitated",2],["Severe visual or auditory hallucinations",2],["Moderate anxiety / agitation",3],["Moderate visual or auditory hallucinations",3],["Tremor, acute, uncontrolled +/- distress",3],["Mild anxiety / agitation",4],["Mild visual or auditory hallucinations",4]]],
+
+["ENT – nose","Epistaxis",5,"nosebleed nose bleed bleeding nose",[["Uncontrolled epistaxis",2],["Bleeding controlled with pressure",3],["Acute epistaxis, no active bleeding",4],["Periodic / recurrent, no active bleeding",5]]],
+["ENT – nose","Nasal Congestion/Hay Fever",5,"blocked nose stuffy allergy hayfever",[["Nasal congestion with known hay fever",5]]],
+["ENT – nose","Foreign Body, Nose",5,"something in nose bead",[["Button battery with ANY symptoms",1],["Button battery, asymptomatic",2],["Magnets inserted, more than one or unknown quantity",3],["Foreign body in nose",5]]],
+["ENT – nose","URTI Complaints",5,"cold flu runny nose upper respiratory",[["Appears well, no fever",5]]],
+["ENT – nose","Nasal Trauma",4,"broken nose nose injury",[["Uncontrolled epistaxis",2]]],
+
+["ENT – ear","Discharge, Ear",4,"ear discharge otorrhea pus ear",[["Fever (appears unwell)",3],["Ear discharge (appears well)",4]]],
+["ENT – ear","Earache",5,"ear pain otalgia otitis",[["Earache with mild pain",5]]],
+["ENT – ear","Foreign Body, Ear",4,"something in ear insect ear",[["Acute peripheral severe pain (8–10)",3],["Acute peripheral moderate pain (4–7)",4],["Foreign body ear, mild pain (<4)",5]]],
+["ENT – ear","Loss of Hearing",5,"deaf hearing loss cant hear",[["Hearing loss, sudden onset",3],["Hearing loss, gradual onset",5]]],
+["ENT – ear","Tinnitus",4,"ringing ears",[["Suspected aspirin ingestion",2],["Tinnitus",4]]],
+["ENT – ear","Ear Injury",5,"ear trauma ear laceration",[["Amputation",2],["Severe cold injury with blanching or cyanosis",3],["Minor cold injury / no discoloration",4],["Laceration requiring sutures",4],["Laceration / abrasion, no sutures required",5]]],
+
+["Trauma","Multisystem Trauma – Penetrating",3,"stab stabbed gunshot gsw shot penetrating major trauma",[["Penetrating abdominal trauma in pregnancy",1],["Penetrating head / chest / abdomen",2],["Neurovascular compromise of extremity",2],["Major trauma – penetrating",3]]],
+["Trauma","Multisystem Trauma – Blunt",3,"mvc rta car accident motor vehicle crash collision polytrauma major trauma fall from height",[["Neurovascular compromise of extremity",2],["Major blunt trauma in pregnancy > 20 weeks",2],["Prolonged spinal immobilization",3],["Multisystem trauma – blunt",3],["Minor blunt trauma in pregnancy > 20 weeks",3]]],
+["Trauma","Isolated Chest Trauma – Penetrating",2,"stab chest gunshot chest",[["Isolated chest trauma – penetrating",2]]],
+["Trauma","Isolated Chest Trauma – Blunt",3,"chest injury hit chest rib injury",[["Isolated chest trauma – blunt (appears well)",3]]],
+["Trauma","Isolated Abdominal Trauma – Penetrating",2,"stab abdomen gunshot abdomen",[["Penetrating abdominal trauma in pregnancy",1],["Isolated abdominal trauma, penetrating",2]]],
+["Trauma","Isolated Abdominal Trauma – Blunt",3,"abdominal injury hit abdomen belly trauma",[["Major blunt trauma in pregnancy > 20 weeks",2],["Isolated abdominal trauma, blunt (appears well)",3],["Minor blunt trauma in pregnancy > 20 weeks",3]]],
+["Trauma","Head Injury",4,"head injury hit head fell head trauma concussion bumped head",[["With penetrating trauma",1],["New focal neurological findings",2],["History of loss of consciousness",3],["Prolonged spinal immobilization",3],["No history of loss of consciousness",4]]],
+["Trauma","Sexual Assault",2,"rape sexual assault abuse",[["Evidence or reported attempted strangulation",2],["Within last 7 days or obvious / reported distress",2],["Greater than 7 days",3]]],
+["Trauma","Traumatic Back/Spine Injury",4,"back injury spine injury neck spine fell back",[["Neuro-deficit +/- bowel / bladder problems",2],["Prolonged immobilization on ground > 24 hours",2],["Prolonged immobilization",3]]],
+
+["Environmental","Chemical Exposure",2,"chemical burn acid alkali splash",[["Major burn > 25% BSA",1],["Chemical exposure",2],["Major burn – hands, feet, groin or face",2],["Symptomatic eye \"splash\"",2]]],
+["Environmental","Electrical Injury",3,"electric shock electrocution",[["Palpitations OR irregular rhythm",2],["Obvious cutaneous injury",2],["No obvious cutaneous injury",3]]],
+["Environmental","Drowning",3,"near drowning water submersion",[["Signs of hypothermia",2],["Near drowning, appears well",3]]],
+["Environmental","Noxious Inhalation",4,"smoke inhalation gas fumes carbon monoxide co",[["High risk substance exposure",2],["Suspicious exposure, symptomatic",2],["Smoke / other inhalation, no distress",3],["Remote exposure, no symptoms",4]]],
+["Environmental","Hypothermia",4,"cold exposure hypothermic",[["Low temperature with history of prolonged cold exposure",2],["Signs of hypothermia",2],["No frostbite, normal VS",4]]],
+["Environmental","Frostbite/Cold Injury",5,"frostbite cold injury",[["Cool, unable / difficult to palpate pulse in limb",2],["Blanching of skin",3],["Frostbite / cold injury",5]]],
+["Environmental","Heat Related Issue",4,"heat stroke heat exhaustion sun stroke hyperthermia heat cramps",[["No evidence of sweating",1],["Temperature > 41 °C",1],["Severe dehydration",1],["Temperature 39–41 °C",2],["Moderate dehydration",2],["Ongoing heat cramps",3],["Mild dehydration",3],["Heat cramps resolving, well hydrated",4]]],
+
+["ENT – mouth, throat, neck","Difficulty Swallowing/Dysphagia",3,"dysphagia cant swallow food stuck",[["Drooling or stridor",2],["Difficulty swallowing / dysphagia",3],["Possible foreign body",3]]],
+["ENT – mouth, throat, neck","Facial Trauma",5,"face injury jaw injury facial fracture",[["Fluid OR blood drainage from nose or ears",2],["Obvious deformity",3],["Facial trauma, no pain",5]]],
+["ENT – mouth, throat, neck","Neck Trauma",4,"neck injury whiplash",[["Hoarseness or difficulty speaking",2],["Midline tenderness OR obvious deformity",2],["Inability to ambulate, difficulty sitting OR rotating neck",2],["Strangulation assault",2],["Paresthesias, neurologic signs",2]]],
+["ENT – mouth, throat, neck","Sore Throat",5,"throat pain tonsillitis pharyngitis",[["Drooling or stridor",2],["Obvious edema / swelling of lip, tongue or oropharynx",2],["Difficulty swallowing",3],["Minor sore throat +/- laryngitis",5]]],
+["ENT – mouth, throat, neck","Dental/Gum Problems",5,"tooth toothache dental gum",[["Dental avulsion (recent, intact tooth present)",2],["Dental / gum problem",5]]],
+["ENT – mouth, throat, neck","Facial Pain (Non-Traumatic, Non-Dental)",5,"face pain",[["Facial pain (non-traumatic / non-dental)",5],["Pain resolved",5]]],
+["ENT – mouth, throat, neck","Neck Swelling/Pain",4,"neck pain neck swelling stiff neck",[["Neck stiffening / meningismus +/- fever",2]]],
+
+["Mental health","Violent/Homicidal Behaviour",3,"violent aggressive homicidal threatening",[["Imminent harm to self or others",1],["Specific plan(s) to do harm",1],["Uncertain flight or safety risk",2],["Violent ideation, no plan",3]]],
+["Mental health","Depression/Suicidal/Deliberate Self-Harm",4,"suicide suicidal self harm cutting depressed depression",[["Attempted suicide or clear plan",2],["Active suicidal intent",2],["Uncertain flight or safety risk",2],["Suicidal ideation, no plan",3],["Depressed, no suicidal ideation",4]]],
+["Mental health","Anxiety/Situational Crisis",4,"anxiety panic attack stress crisis",[["Severe agitation or uncontrolled behaviour",1],["Severe anxiety",2],["Uncertain flight or safety risk",2],["Moderate anxiety / agitation",3],["Mild anxiety / agitation",4]]],
+["Mental health","Hallucinations/Delusions",5,"hallucination hearing voices psychosis psychotic delusion paranoid",[["Imminent harm to self or others",1],["Severe agitation",1],["Acute psychosis",2],["Hallucinations / delusions with fever",2],["Severe anxiety",2],["Uncertain flight or safety risk",2],["Moderate anxiety / agitation",3],["Paranoia",3],["Mild agitation, stable",4],["Mild anxiety / agitation, chronic hallucinations",5]]],
+["Mental health","Insomnia",5,"cant sleep sleeplessness",[["Significant insomnia, ongoing",4],["Chronic insomnia",5]]],
+["Mental health","Bizarre Behaviour",5,"strange behaviour odd behaviour",[["Uncontrolled bizarre behaviour",1],["Uncertain flight or safety risk",2],["With mild or moderate respiratory distress",2],["Bizarre behaviour with fever",3],["Controlled bizarre behaviour",3],["Harmless behaviour",4],["Chronic, non-urgent condition",5]]],
+["Mental health","Pediatric Disruptive Behaviour",5,"child behaviour tantrum",[["Family distress",2],["Uncertain flight or safety risk",2],["Acute difficulties with others / environment",3],["Persistent problematic behaviour",4],["Chronic unchanged behaviour",5]]],
+
+["General","Hyperglycemia",3,"high sugar high glucose diabetic dka hyperglycaemia",[["BS > 14 mmol/L, symptomatic",2],["BS > 14 mmol/L, asymptomatic",3]]],
+["General","Hypoglycemia",3,"low sugar low glucose hypo hypoglycaemia",[["BS < 4 mmol/L, symptomatic",2],["BS < 4 mmol/L, infant < 1 yr",2],["BS < 4 mmol/L and symptomatic, child > 1 yr",2],["BS < 4 mmol/L, asymptomatic",3],["BS < 4 mmol/L and asymptomatic, child > 1 yr",3]]],
+["General","Fever",4,"fever temperature hot pyrexia febrile",[["Petechial rash",2],["Looks well",4],["Recent history of fever reported",4]]],
+["General","Medical Device Problem",4,"catheter blocked peg tube picc line device pump",[["Severe dehydration",1],["High risk medical device problem",2],["Moderate dehydration",2],["Moderate risk medical device problem",3],["Mild dehydration",3],["Medical device problem, asymptomatic or no distress",4],["Potential for dehydration",4]]],
+["General","Post-Operative Complications",5,"post op after surgery wound",[["Head / neck / throat surgery post-op complications",2],["Unable to void, with distress",3],["Unintentional removal of surgical device or drain",3],["Wound dehiscence, active bleeding or significant hematoma",3],["Routine check, normal VS",5]]],
+["General","Pallor/Anemia",4,"pale anaemia low hb",[["Pallor or history of anemia",4]]],
+["General","Ring Removal",5,"ring stuck finger",[["Neurovascular compromise",2],["Associated with injury or significant swelling",4],["Ring removal",5]]],
+["General","Abnormal Lab/Imaging Results",5,"abnormal blood test critical value result",[["Critical value, normal VS",3],["Non-critical abnormal lab value",5]]],
+["General","Minor Complaints Not Otherwise Specified",5,"minor other",[["Concern for patient welfare",3],["Unspecified complaint",5]]],
+["General","Direct Referral for Consultation",5,"referral referred",[["Direct referral for consultation",5]]],
+["General","Dressing Change",5,"dressing wound care",[["Wound(s) with signs of infection",3],["Wound(s) requiring complex interventions",4],["Simple dressing change",5]]],
+["General","Imaging Test/Blood Test",5,"blood test xray scan",[["Imaging test / blood test, asymptomatic",5]]],
+["General","Exposure to Communicable Disease",5,"contact exposure infection",[["Exposure to communicable disease, asymptomatic",5]]],
+["General","Prescription/Medication Request",5,"refill medication prescription",[["Prescription / medication request, no symptoms",5]]],
+["General","Return Visit for Therapy",4,"follow up iv antibiotics return",[["Stable, progressing as expected",4]]],
+["General","General Weakness",4,"weak weakness tired fatigue lethargic unwell",[["Severe dehydration",1],["Atypical cardiac presentation",2],["Moderate dehydration",2],["Acute inability to ambulate",3],["Mild dehydration",3],["Chronic weakness",4],["Potential for dehydration",4]]],
+["General","Concern for Patient's Welfare",4,"welfare abuse neglect safeguarding",[["Conflict or unstable situation",1],["Risk of flight or ongoing abuse",2],["Suspected assault or neglect",3],["Suspected physical or sexual assault",3],["History / signs of abuse or maltreatment",4],["Patient or caregiver unable to cope",4]]],
+["General","Social Problem",5,"social homeless",[["Risk of flight or high stress",2],["Patient or caregiver unable to cope (social problem)",4],["Chronic, non-urgent condition",5]]],
+["General","Newly Born",2,"newborn baby born neonate",[["Newly born",2]]],
+["General","Inconsolable Crying in Infants",4,"crying baby infant irritable",[["High pitched scream / failure to track with eyes / potential head injury / bulging fontanelles",1],["Inconsolable infant – abnormal VS",2],["Inconsolable infant – VS outside of normal limits",3],["Irritable but consolable",4]]],
+["General","Congenital Problem in Children",4,"congenital metabolic syndrome",[["Conditions / protocol letters / rapid deterioration / immediate therapy",2],["Vomiting / diarrhea in child with metabolic disease, type 1 diabetes or adrenal insufficiency",2],["Caregivers identifying need for care",3],["Stable, potential for problems",4]]],
+
+["Respiratory","Respiratory Arrest",1,"not breathing apnea arrest",[["Respiratory arrest",1]]],
+["Respiratory","Hyperventilation",4,"hyperventilating panic breathing",[["Hyperventilation resolved, appears well",4]]],
+["Respiratory","Foreign Body – Respiratory",4,"choking aspiration inhaled object",[["Button battery with any symptoms",1],["Drooling or stridor",2],["Hoarseness or difficulty speaking",2],["Button battery, asymptomatic",2],["High risk substances",2],["Difficulty swallowing / no respiratory distress",3],["Magnets swallowed, more than one or unknown quantity",3],["No distress",4]]],
+["Respiratory","Hemoptysis",4,"coughing blood haemoptysis",[["Hemoptysis, appears well",4]]],
+["Respiratory","Shortness of Breath",4,"sob dyspnea dyspnoea breathless breathing difficulty difficulty breathing asthma cant breathe",[["Intubated or BVM ventilations or BiPAP applied",1],["Asthmatic (severe)",2],["SOB with recent blunt or penetrating injury",2],["Asthmatic (moderate)",3],["Asthmatic (mild)",4],["History of shortness of breath, resolved",4]]],
+["Respiratory","Allergic Reaction",5,"allergy anaphylaxis swelling lips tongue hives urticaria",[["Airway compromise",1],["Severe bilateral lip or tongue swelling",1],["Previous severe reaction",2],["Hay fever causing nasal congestion",5]]],
+["Respiratory","Cough/Congestion",5,"cough chest congestion",[["Chronic cough / congestion, normal VS",5]]],
+["Respiratory","Stridor",3,"stridor croup noisy breathing",[["Airway compromise",1],["Increasing or worsening stridor",1],["Audible or marked stridor",2],["Recent spell consistent with apnea",2],["History of spell consistent with apnea",3]]],
+["Respiratory","Apneic Spells in Infants",3,"apnea baby stopped breathing brue",[["Apneic spell on presentation",1],["Recent spell consistent with apnea",2],["History of spell consistent with apnea",3]]],
+["Respiratory","Wheezing – No Other Complaints",3,"wheeze wheezing",[["Wheezing, no other complaints",3]]],
+
+["Genitourinary","Urinary Retention",4,"cant pee unable to urinate retention",[["Post-operative, unable to void",2],["Unable to void, with distress",3],["Urinary retention",4]]],
+["Genitourinary","Oliguria",4,"low urine output not peeing",[["Severe dehydration",1],["Moderate dehydration",2],["BS > 14 mmol/L, symptomatic",2],["Mild dehydration",3],["Oliguria with fever",3],["BS > 14 mmol/L, asymptomatic",3],["Oliguria",4]]],
+["Genitourinary","Polyuria",4,"frequent urination peeing a lot",[["BS > 14 mmol/L, symptomatic",2],["BS > 14 mmol/L, asymptomatic",3],["Polyuria",4]]],
+["Genitourinary","Flank Pain",5,"kidney stone renal colic loin pain",[["Flank pain, unable to void",2],["Flank pain with hematuria or injury",3]]],
+["Genitourinary","Hematuria",5,"blood in urine haematuria",[["Recent trauma to genital area",2],["Unable to void",2],["Active or significant bleeding with or without clots",2],["Hematuria, small amount of blood",4]]],
+["Genitourinary","Genital Discharge/Lesion",5,"std sti discharge ulcer",[["Concern for deep tissue infection or injury",2],["Genital discharge / lesion",5]]],
+["Genitourinary","Penile Swelling",5,"penis swelling priapism paraphimosis",[["Priapism",2],["Retracted foreskin, unable to reduce",2]]],
+["Genitourinary","Scrotal Pain and/or Swelling",5,"testicle testicular pain torsion scrotum",[["Concern for deep tissue infection or injury",2],["Post-operative with significant scrotal swelling",3],["Recent direct trauma",3],["Mild scrotal swelling, no other symptoms",5]]],
+["Genitourinary","UTI Complaints",5,"uti burning urine dysuria urinary infection",[["With back or flank pain",3],["UTI complaints with fever",3],["UTI complaints / symptoms",5]]],
+["Genitourinary","Genital Trauma",5,"genital injury",[["Sexual assault within last 7 days OR obvious / reported distress",2],["Concern for impeded blood flow due to applied device",2],["Sexual assault",2],["Sexual assault greater than 7 days",3],["Genital trauma, no pain",5]]],
+
+["Ophthalmology","Chemical Exposure – Eye",2,"chemical in eye eye splash",[["Chemical exposure, eye",2]]],
+["Ophthalmology","Photophobia",4,"light sensitivity",[["Acute or abrupt change in vision",2],["Photophobia",4],["Chronic or gradual change in vision",4]]],
+["Ophthalmology","Diplopia",4,"double vision",[["Acute onset or abrupt change in vision",2],["Wake-up stroke or within therapeutic window",2],["Chronic diplopia",4]]],
+["Ophthalmology","Eye Trauma",4,"eye injury hit eye",[["Acute or abrupt change in vision",2],["Penetrating injury, chemical or thermal burn",2],["Blunt mechanism of injury with visual loss",2],["Nurse unable to visualize eye",2]]],
+["Ophthalmology","Visual Disturbance",4,"blurred vision vision loss cant see blind",[["Acute or abrupt change in vision",2],["Chronic / gradual change in vision",4]]],
+["Ophthalmology","Red Eye – Discharge",5,"red eye conjunctivitis pink eye",[["Red eye / discharge, acute",4],["Red eye / discharge, chronic",5]]],
+["Ophthalmology","Foreign Body – Eye",5,"something in eye",[["Penetrating foreign body",2],["Acute or abrupt change in vision",2]]],
+["Ophthalmology","Periorbital Swelling",4,"swollen eye eyelid swelling",[["Facial cellulitis, particularly periorbital area",2],["Nurse unable to visualize eye",2]]],
+["Ophthalmology","Eye Pain",5,"eye pain sore eye",[["Acute or abrupt change in vision",2],["Blunt mechanism of injury with visual loss",2],["Nurse unable to visualize eye",2],["Penetrating injury / chemical or thermal burn",2]]],
+["Ophthalmology","Recheck Eye",5,"eye follow up",[["Acute or abrupt change in vision",2],["Re-check eye",5]]],
+
+["Neurology","Altered Level of Consciousness",3,"decreased loc unresponsive drowsy altered mental status",[["With confirmed or suspected overdose",1],["Sudden change of LOC with fever",2],["BS < 4 mmol/L, symptomatic",2],["BS < 4 mmol/L and symptomatic, child > 1 year",2]]],
+["Neurology","Seizure",3,"seizure fit convulsion epilepsy",[["Actively seizing",1],["Postictal",2],["Resolved, normal level of alertness",3]]],
+["Neurology","Vertigo",4,"dizzy dizziness spinning",[["Not positional and/or other neurological findings",2],["Positional, no other neurological symptoms",3],["Chronic vertigo",4]]],
+["Neurology","Extremity Weakness/Symptoms of CVA",3,"stroke cva facial droop slurred speech one sided weakness hemiplegia",[["Wake-up stroke or within therapeutic window",2],["Outside the therapeutic window or resolved",3]]],
+["Neurology","Confusion",3,"confused disoriented delirium",[["Acute confusion",2],["BS < 4 mmol/L, symptomatic",2],["BS < 4 mmol/L and symptomatic, child > 1 yr",2],["Risk of flight or safety risk",2],["Acute, no headache",3],["Recent history of fluctuating confusion, currently alert",3]]],
+["Neurology","Gait Disturbance/Ataxia",4,"unsteady walking ataxia",[["Wake-up stroke or within therapeutic window",2],["With extrapyramidal symptoms or ataxia",2],["Outside the therapeutic window or resolved",3]]],
+["Neurology","Tremor",4,"shaking tremor",[["Acute uncontrolled +/- distress",3],["With acute anxiety",3],["New onset, minor tremor OR tactile tremor",4],["Chronic tremor",4]]],
+["Neurology","Sensory Loss/Paresthesia",4,"numbness tingling pins and needles",[["New onset sensory loss / paresthesias",3],["Chronic sensory loss / paresthesias",4]]],
+["Neurology","Headache",5,"headache migraine head pain",[["Sudden, severe, worst-ever headache",2],["Visual acuity disturbance +/- eye pain",2],["Chronic or recurring headache",5]]],
+["Neurology","Floppy Child",3,"floppy baby hypotonia",[["No muscle tone, unable to support head",1],["Limited / less than expected muscle tone",2]]],
+
+["OB-GYN","Menstrual Problems",4,"period menstrual",[["Menstrual problems",4]]],
+["OB-GYN","Vaginal Bleed",4,"pv bleeding vaginal bleeding",[["Heavy vaginal bleeding +/- pregnancy",2],["With recent high risk mechanism of injury",2],["Vaginal bleeding – normal VS",3],["With recent minor trauma",3],["Vaginal bleeding – minor / spotting",4]]],
+["OB-GYN","Foreign Body, Vagina",5,"retained tampon",[["High risk substance or object inserted",2],["Insertion during sexual assault",2],["Foreign body, vagina",5]]],
+["OB-GYN","Vaginal Discharge",5,"pv discharge",[["High risk foreign body",2],["Mild symptoms",5]]],
+["OB-GYN","Labial Swelling",5,"labia swelling bartholin",[["Concern for deep tissue infection or injury",2],["Recent trauma to area",3],["Labial swelling",5]]],
+["OB-GYN","Vaginal Pain/Itch",5,"vaginal itching",[["Concern for deep tissue infection or injury",2],["High risk foreign body",2]]],
+["OB-GYN","Postpartum Issues",5,"after delivery postnatal postpartum",[["Actively seizing or postictal",1],["Active vaginal bleeding with clots",2],["Chills, wound redness or purulent drainage",2],["Headache +/- edema +/- epigastric pain +/- visual disturbance +/- CVA symptoms",2],["High risk substance abuse",2],["Hypertension SBP > 160 or DBP > 100",2],["Pelvic pain with abnormal vaginal discharge",2],["Unable to empty bladder / dysuria < 72 hrs postpartum",2],["Uncertain flight or safety risk",2],["Bright red bleeding / spotting < 5 days postpartum",3],["Concern for patient welfare",3],["Hypertension SBP > 140 or DBP > 90",3],["Mild / moderate headache +/- non-dependent edema",3],["Persistent headache post epidural anesthesia with delivery",3],["Wound redness / swelling +/- serosanguinous drainage",3],["Bleeding / spotting + cramping > 10 days postpartum",4],["Redness, tenderness in breast",5]]],
+["OB-GYN","Pregnancy Issues < 20 Weeks",5,"pregnant early pregnancy miscarriage first trimester",[["Penetrating trauma to the abdomen",1],["Heavy vaginal bleeding",2],["Pelvic pressure with abdominal cramping, back pain",2],["Concern for patient welfare",3],["Cramping",3],["Intractable vomiting in pregnancy",3],["Mild to moderate vaginal bleeding",3],["Possible vaginal fluid leak",3],["Spotting",4],["Pink, mucous discharge",5],["Vaginal discharge",5]]],
+["OB-GYN","Pregnancy Issues > 20 Weeks",4,"pregnant labour labor contractions late pregnancy third trimester reduced fetal movement",[["Presenting fetal parts or prolapsed cord",1],["Active vaginal bleeding",1],["Actively seizing or postictal",1],["No fetal movement",1],["Penetrating trauma to the abdomen",1],["Active labor (contractions ≤ 5 min apart)",2],["Decreased fetal movement",2],["Headache +/- edema +/- epigastric pain +/- visual disturbance +/- CVA symptoms",2],["High risk substance abuse",2],["Hypertension SBP > 160 or DBP > 100",2],["Major blunt trauma in pregnancy > 20 weeks",2],["Unplanned / unattended birth",2],["Active labor (contractions > 5 min apart)",3],["Concern for patient welfare",3],["History of bleeding prior to presentation",3],["Hypertension SBP > 140 or DBP > 90",3],["Minor trauma – no direct abdominal trauma",3],["Vaginal fluid loss",3]]],
+
+["Orthopedic","Back Pain",5,"back pain lower back lumbago",[["Neuro deficit +/- bowel, bladder problems",2],["History of AAA with new symptoms, non-repaired or recently surgically repaired",2],["History of AAA",3]]],
+["Orthopedic","Amputation",3,"amputation cut off finger",[["Traumatic amputation of an extremity",1],["Traumatic amputation of a digit or partial digit",2],["With open fracture",2],["Tip of finger or toe amputation with controlled bleeding",3]]],
+["Orthopedic","Upper Extremity Pain",5,"arm pain shoulder pain wrist hand pain",[["Neurovascular compromise",2],["Tight cast with neurovascular compromise",2],["Tight cast with paresthesia",3]]],
+["Orthopedic","Upper Extremity Injury",5,"arm injury wrist fracture shoulder dislocation hand injury fell on arm",[["Tourniquet occluded limb",1],["Neurovascular compromise",2],["Tight cast with neurovascular compromise",2],["Open fracture",2],["With neurovascular changes",2],["Obvious deformity",3],["Tight cast with paresthesia",3]]],
+["Orthopedic","Lower Extremity Pain",5,"leg pain knee pain hip pain foot pain",[["Tight cast with neurovascular compromise",2],["Neurovascular compromise",2],["Tight cast with paresthesia",3]]],
+["Orthopedic","Lower Extremity Injury",5,"leg injury ankle sprain hip fracture knee injury fell",[["Tourniquet occluded limb",1],["Neurovascular compromise",2],["Open fracture",2],["Tight cast with neurovascular compromise",2],["With neurovascular changes",2],["Obvious deformity",3],["Tight cast with paresthesia",3]]],
+["Orthopedic","Joint(s) Swelling",5,"swollen joint gout",[["Joint swelling",5]]],
+["Orthopedic","Cast Check",5,"cast plaster",[["Tight cast with neurovascular compromise",2],["Tight cast with paresthesia",3],["Cast check or cast change",5]]],
+["Orthopedic","Pediatric Gait Disorder/Painful Walk",5,"limp child limping",[["Gait or painful walking with fever",3],["Walking with difficulty",4]]],
+
+["Cardiovascular","Cardiac Arrest (Non-Traumatic)",1,"cardiac arrest cpr no pulse",[["Cardiac arrest, non-traumatic",1]]],
+["Cardiovascular","Cardiac Arrest (Traumatic)",1,"traumatic arrest",[["Cardiac arrest, traumatic",1]]],
+["Cardiovascular","Chest Pain – Cardiac Features",2,"chest pain cp angina mi heart attack acs pressure tightness radiating",[["Chest pain with cardiac features",2],["Atypical chest pain with concerning features",2]]],
+["Cardiovascular","Chest Pain – No Cardiac Features",5,"chest pain cp pleuritic chest wall",[["Other significant chest pain (ripping, tearing)",2],["Chest pain, non-cardiac",5]]],
+["Cardiovascular","Cool Pulseless Limb",2,"cold leg no pulse ischemic limb",[["Cool pulseless limb",2]]],
+["Cardiovascular","Palpitations/Irregular Heartbeat",4,"palpitations fast heart racing heart af svt",[["With chest pain cardiac features",2],["History / documentation of lethal dysrhythmia",2],["Acute onset / ongoing",3],["Recent palpitations OR irregular heart rate, asymptomatic currently",4]]],
+["Cardiovascular","Hypertension",4,"high bp high blood pressure htn",[["SBP > 220 or DBP > 130, with symptoms",2],["SBP > 220 or DBP > 130, no symptoms",3],["SBP 200–220 or DBP 110–130, with symptoms",3],["SBP 200–220 or DBP 110–130, no symptoms",4]]],
+["Cardiovascular","Syncope/Pre-Syncope",4,"faint fainted collapse collapsed passed out syncope blackout dizzy lightheaded",[["New dysrhythmia, irregular pulse / heart rate change",2],["Syncope with no prodromal signs",2],["Syncope during exercise",2],["Syncope with prodromal symptoms",3],["Syncope with sudden position change",3],["Syncope with symptoms resolved, normal VS",4]]],
+["Cardiovascular","Edema, Generalized",4,"swelling generalised oedema",[["Leg edema with fever or recent history of fever",2],["Edema, generalized, normal VS",4],["Edema unilateral or bilateral above the ankles",4]]],
+["Cardiovascular","Unilateral Reddened Hot Limb",4,"cellulitis leg dvt red leg hot leg",[["Extensive inflammation",3],["Localized inflammation",4]]],
+["Cardiovascular","Leg Swelling/Edema",5,"swollen leg ankle swelling",[["Leg edema with fever or recent history of fever",2],["Edema unilateral or bilateral above the ankles",4],["Edema unilateral or bilateral",5]]],
+
+["Skin","Cyanosis",3,"blue lips cyanotic",[["Recent history of central cyanosis",2],["Presenting peripheral cyanosis",3]]],
+["Skin","Spontaneous Bruising",3,"bruises bruising",[["Spontaneous bruising",3]]],
+["Skin","Blood and Body Fluid Exposure",3,"needle stick needlestick sharps exposure",[["High risk exposure",2],["Low risk exposure",3]]],
+["Skin","Bite",5,"dog bite animal bite human bite",[["Previous severe reaction",2],["Known high risk bite",2],["Neurovascular compromise",2],["Signs of deep space infection or injury",2],["Active bleeding",3],["Minor bites",5]]],
+["Skin","Sting",5,"bee sting insect sting scorpion",[["Previous severe reaction",2],["Localized cellulitis / redness / signs of infection",4],["Sting",5]]],
+["Skin","Abrasion",5,"graze scrape",[["Minor abrasion",5]]],
+["Skin","Laceration/Puncture",5,"cut laceration wound puncture stepped on nail finger hand cut knife cut glass",[["With full degloving injury",1],["Neurovascular compromise",2],["Signs of deep space infection or injury",2],["With high mechanism of injury",2],["With open fracture",2],["With partial degloving injury",2],["Active bleeding",3],["Bleeding resolved / controlled",4],["Sutures required",4],["No sutures required",5]]],
+["Skin","Burn",5,"burn scald fire",[["Airway burn, signs of inhalation injury",1],["Partial / full thickness to hands, feet, face or perineum",2],["Burn > 25% BSA",2],["Burn 5–25% BSA",3],["Burn < 5% BSA full, < 10% partial thickness",4],["Painless mild burn",5]]],
+["Skin","Rash",5,"rash spots",[["Facial cellulitis, particularly periorbital area",2],["Purpuric or petechial rash (appears unwell)",2],["Purpuric or petechial rash (appears well)",3],["Localized cellulitis",4],["Localized rash, no other symptoms",5]]],
+["Skin","Localized Swelling/Redness",5,"swelling redness abscess boil cellulitis",[["Facial cellulitis, particularly periorbital area",2],["Purpuric / petechial rash (appears unwell)",2],["Extensive cellulitis +/- circumferential, streaking redness",3],["Localized cellulitis",4],["Localized rash",5]]],
+["Skin","Other Skin Conditions",5,"skin",[["Other skin conditions",5]]],
+["Skin","Lumps, Bumps & Calluses",5,"lump bump callus",[["Lumps, bumps and calluses",5]]],
+["Skin","Redness/Tenderness, Breast",5,"breast pain mastitis",[["Deep tissue infection or injury",2],["Red / tenderness, breast",5]]],
+["Skin","Rule Out Infestations",5,"lice scabies",[["Rule out infestations",5]]],
+["Skin","Foreign Body in the Skin",5,"splinter",[["Foreign body, skin",5]]],
+["Skin","Wound Check",5,"wound review",[["Signs of wound necrosis or gangrenous myositis",2],["Extensive cellulitis +/- circumferential, streaking redness",3],["Localized cellulitis",4],["Wound check",5]]],
+["Skin","Pruritis",5,"itch itching pruritus",[["Pruritis",5]]],
+["Skin","Removal of Staples/Sutures",5,"stitches removal",[["Localized cellulitis / redness / signs of infection",4],["Removal of staples / sutures",5]]],
+
+["Gastrointestinal","Oral/Esophageal Foreign Body",4,"swallowed object food bolus coin",[["Drooling or stridor",1],["Button battery with ANY symptoms",1],["Button battery, asymptomatic",2],["Swallowed high risk foreign body",2],["Hoarseness or difficulty speaking",2],["Persistent vomiting",3],["Magnets swallowed, more than one or unknown quantity",3],["No swallowing / respiratory difficulty",4]]],
+["Gastrointestinal","Blood in Stools/Melena",4,"pr bleeding rectal bleeding black stool melaena",[["Large amount melena or rectal bleeding",2],["Active and significant bloody diarrhea",2],["Ongoing events of melena / rectal bleeding",3],["Known chronic bowel disorder with new / worsening bloody diarrhea, VS stable",3],["History of rectal bleeding, small amount",4]]],
+["Gastrointestinal","Anorexia",4,"not eating poor appetite",[["Severe dehydration",1],["Moderate dehydration",2],["Recent weight loss within 1 month",3],["Mild dehydration",3],["Anorexia, looks well",4]]],
+["Gastrointestinal","Abdominal Pain",5,"abdominal pain abdo pain stomach ache tummy belly pain epigastric",[["Chronic, mild abdominal pain",5]]],
+["Gastrointestinal","Diarrhea",5,"diarrhoea loose stools gastro",[["Severe dehydration",1],["Moderate dehydration",2],["Mild dehydration",3],["Uncontrolled bloody diarrhea",3],["Potential for dehydration",4],["Chronic diarrhea, normal VS",5]]],
+["Gastrointestinal","Foreign Body, Rectum",5,"rectal foreign body",[["Foreign body, rectum",5]]],
+["Gastrointestinal","Groin Pain/Mass",5,"hernia groin",[["Chronic groin pain / mass",5]]],
+["Gastrointestinal","Rectal/Perineal Pain",5,"haemorrhoids piles anal pain",[["Chronic, mild rectal / perineal pain",5]]],
+["Gastrointestinal","Jaundice",5,"yellow skin jaundiced",[["New onset jaundice",4],["Known history of jaundice, looks well",5]]],
+["Gastrointestinal","Hiccoughs",5,"hiccups",[["Prolonged hiccoughs > 2 hours, distressed",3],["Hiccoughs, chronic, no distress",5]]],
+["Gastrointestinal","Abdominal Mass/Distention",5,"distended abdomen bloating aaa",[["History of AAA with new symptoms",2],["History of abdominal aortic aneurysm",3],["Persistent vomiting",3],["Chronic abdominal mass / distention",5]]],
+["Gastrointestinal","Anal/Rectal Trauma",5,"anal injury",[["Anal / rectal trauma",5]]],
+["Gastrointestinal","Constipation",5,"constipated",[["Constipation",5]]],
+["Gastrointestinal","Feeding Difficulties in Newborn",3,"baby not feeding poor feeding",[["Severe dehydration",1],["Moderate dehydration",2],["Refusing oral feeds",2],["Decreased oral intake",3]]],
+["Gastrointestinal","Neonatal Jaundice",3,"yellow baby newborn jaundice",[["Severe dehydration",1],["Infant ≤ 30 days of age",2],["Moderate dehydration",2]]],
+["Gastrointestinal","Vomiting Blood",3,"hematemesis haematemesis vomiting blood coffee ground",[["Severe dehydration",1],["Active or significant hematemesis",2],["Moderate dehydration",2],["Coffee ground emesis / melena",3],["Mild dehydration",3],["Small amount, normal vital signs",3]]],
+["Gastrointestinal","Vomiting and/or Nausea",5,"vomiting nausea throwing up emesis gastro",[["Severe dehydration",1],["Active or significant hematemesis",2],["Moderate dehydration",2],["Coffee ground emesis or fecal matter",3],["Intractable vomiting in pregnancy",3],["Mild dehydration",3],["Potential for dehydration",4],["Chronic vomiting and/or nausea",5]]],
+];
+
+const COMPLAINTS = DATA.map((r,i)=>({id:i,cat:r[0],name:r[1],def:r[2],kw:r[3],mods:r[4].map((m,j)=>({id:i+"_"+j,text:m[0],lvl:m[1]}))}));
+
+const LEVELS = {
+  1:{name:"Resuscitation",time:"Immediate"},
+  2:{name:"Emergent",time:"Physician within 15 min"},
+  3:{name:"Urgent",time:"Physician within 30 min"},
+  4:{name:"Less Urgent",time:"Physician within 60 min"},
+  5:{name:"Non Urgent",time:"Physician within 120 min"}
+};
+
+/* ---------- Primary modifiers ---------- */
+// type: radio (one choice) or check (many). opts: [value, label, level|null, ages]  ages: "a" adult, "p" peds, "" both
+const PRIMARY = [
+  {id:"resp",title:"Respiratory status",type:"radio",opts:[
+    ["none","No respiratory distress",null,""],
+    ["mild","Mild distress — dyspnea / tachypnea, speaks in sentences · SpO₂ 92–94%",3,""],
+    ["mod","Moderate distress — increased work of breathing, phrases / clipped sentences, stridor with protected airway · SpO₂ < 92%",2,""],
+    ["sev","Severe distress — fatigue from work of breathing, cyanosis, single words / unable to speak, airway obstruction, lethargic / confused, assisted breathing · SpO₂ < 90%",1,""]]},
+  {id:"hemo",title:"Hemodynamic status",type:"radio",opts:[
+    ["none","Normal HR (60–90) and BP for patient",null,"a"],
+    ["lim","Vital signs at upper / lower limits of normal for the complaint, or differ from patient's baseline",3,"a"],
+    ["comp","Hemodynamic compromise — unexplained tachycardia, postural hypotension, SBP ≤ 80 or HR > 120",2,"a"],
+    ["shock","Shock — severe end-organ hypoperfusion (weak/thready pulse, hypotension, marked tachy/brady, decreased LOC, septic look)",1,"a"],
+    ["pnone","Normal vital signs for age",null,"p"],
+    ["plim","VS at upper / lower ends of normal, or mild dehydration (HR 1 SD from normal)",3,"p"],
+    ["pcomp","Borderline perfusion — delayed cap refill, tachycardia, ↓ urine output, moderate dehydration (HR 2 SD from normal)",2,"p"],
+    ["pshock","Shock / severe dehydration / unconscious — severe hypoperfusion (HR ≥ 3 SD from normal)",1,"p"]]},
+  {id:"loc",title:"Level of consciousness",type:"radio",opts:[
+    ["none","Normal — oriented, interacts appropriately for age (GCS 14–15)",null,""],
+    ["alt","Altered LOC — confused, disoriented, agitated, new memory impairment; infant: lethargic, inconsolable, poor feeding (GCS 10–13)",2,""],
+    ["unc","Unconscious — unable to protect airway, continuous seizure, progressive deterioration (GCS 3–9)",1,""]]},
+  {id:"temp",title:"Temperature, exposure & fever",type:"radio",opts:[
+    ["none","No fever / temperature concern",null,""],
+    ["aimm","Fever (< 36 or ≥ 38 °C) — immunocompromised (neutropenia, chemo, immunosuppressants incl. steroids)",2,"a"],
+    ["asep","Fever — looks septic: 3 SIRS criteria, or hemodynamic compromise, moderate resp distress, altered LOC",2,"a"],
+    ["aunw","Fever — looks unwell: < 3 SIRS criteria and/or ill-looking (flushed, lethargic, anxious, agitated)",3,"a"],
+    ["awell","Fever — looks well: fever is the only SIRS criterion, comfortable",4,"a"],
+    ["p03","Age 0–3 months with temp < 36 or ≥ 38 °C",2,"p"],
+    ["pimm","Any age, temp < 36 or ≥ 38 °C — immunocompromised",2,"p"],
+    ["p318u","Age > 3 to 18 (months, per booklet), temp ≥ 38.5 °C — looks unwell",2,"p"],
+    ["p318w","Age > 3 to 18 (months, per booklet), temp ≥ 38.5 °C — looks well",3,"p"],
+    ["p18u","Age > 18 (months, per booklet), temp ≥ 38.5 °C — looks unwell",3,"p"],
+    ["p18w","Age > 18 (months, per booklet), temp ≥ 38.5 °C — looks well",4,"p"],
+    ["hypo","Hypothermia / near drowning — low temp with prolonged cold exposure or signs of hypothermia",2,""],
+    ["heat41","Heat-related — temperature > 41 °C",1,""],
+    ["heat39","Heat-related — temperature 39–41 °C",2,""]]},
+  {id:"bleed",title:"Bleeding disorder (incl. anticoagulants / platelet inhibitors)",type:"radio",opts:[
+    ["none","No known bleeding disorder / not relevant",null,""],
+    ["major","Life- or limb-threatening bleed site: head / neck, chest, abdomen, spine, pelvis, massive vaginal hemorrhage, iliopsoas / hip, muscle compartments, fractures / dislocations, deep lacerations, ANY uncontrolled bleeding",2,""],
+    ["minor","Moderate / minor bleed site: nose, mouth / gums, joints, heavy menstrual bleeding, abrasions, superficial lacerations",3,""]]},
+  {id:"moi",title:"Mechanism of injury (high risk = CTAS 2)",type:"check",opts:[
+    ["mvc","MVC: ejection, rollover, extrication > 20 min, significant intrusion, death in same compartment, impact > 40 km/h unrestrained or > 60 km/h restrained",2,""],
+    ["mcc","Motorcycle: impact with car > 30 km/h, especially if rider separated from motorcycle",2,""],
+    ["ped","Pedestrian or cyclist struck by vehicle / collision > 10 km/h",2,""],
+    ["fall","Fall: adult > 6 m (18 ft); child > double their height; elderly from standing height (head / neck: > 1 m or 5 stairs)",2,""],
+    ["pen","Penetrating injury to head, neck, torso, or limbs proximal to elbow / knee",2,""],
+    ["blunt","Head: assault with blunt object (not bare fist / feet), or unrestrained head on windshield",2,""],
+    ["axial","Neck: axial load to head, or strangulation",2,""]]},
+  {id:"frail",title:"Frailty",type:"check",opts:[
+    ["neo","Neonate ≤ 7 days old, any complaint (corrected age if born < 37 weeks, up to 3 months)",2,""],
+    ["frail","Frail: fully dependent for care, wheelchair-bound, cognitive impairment, late terminal illness, cachexia / general weakness, or > 80 years unless clearly robust",3,""]]}
+];
+
+/* Pain: adult = severity × acute/chronic. Peds = severity × central/peripheral × acute/chronic */
+function painLevel(score, dur, loc, age){
+  if(score==null || isNaN(score) || score<1) return null;
+  const sev = score>=8 ? "s" : score>=4 ? "m" : "l";
+  if(age==="a"){
+    const t={s:{a:2,c:3},m:{a:3,c:4},l:{a:4,c:5}};
+    return t[sev][dur];
+  }
+  const t={s:{c:{a:2,c:3},p:{a:3,c:4}},m:{c:{a:3,c:4},p:{a:4,c:5}},l:{c:{a:4,c:5},p:{a:5,c:5}}};
+  return t[sev][loc][dur];
+}
+
+/* ---------- State ---------- */
+const S = {age:"a", complaint:null, mods:new Set(), prim:{}, pain:{score:"",dur:"a",loc:"c"}, query:""};
+const $ = id => document.getElementById(id);
+const el = (tag, cls, txt) => { const e=document.createElement(tag); if(cls) e.className=cls; if(txt!=null) e.textContent=txt; return e; };
+const pill = l => el("span","pill p"+l, String(l));
+
+/* ---------- Search ---------- */
+const norm = s => s.toLowerCase().replace(/[^a-z0-9<>%]+/g," ").trim();
+COMPLAINTS.forEach(c=>{
+  c._name=norm(c.name); c._kw=norm(c.kw); c._cat=norm(c.cat);
+  c._mods=c.mods.map(m=>norm(m.text));
+});
+const STOP=new Set(["a","an","the","and","or","of","in","on","with","to","pt","patient","c","o","co","complains","complaining","has","is","for","since","x","days","day","hours","hrs","yesterday","today"]);
+function wordHit(hay, tok){
+  if(hay.includes(" "+tok) || hay.startsWith(tok)) return true;
+  return false;
+}
+function search(q){
+  const nq=norm(q); if(!nq) return [];
+  const toks=nq.split(" ").filter(t=>t.length>1 && !STOP.has(t));
+  if(!toks.length) return [];
+  const out=[];
+  for(const c of COMPLAINTS){
+    let sc=0, hits=0, snip=null;
+    if(c._name.includes(nq)) sc+=12;
+    if((" "+c._kw+" ").includes(" "+nq+" ")) sc+=10;
+    for(const t of toks){
+      let h=false;
+      if(wordHit(c._name,t)){sc+=5;h=true}
+      if(wordHit(c._kw,t)){sc+=4;h=true}
+      if(wordHit(c._cat,t)){sc+=1;h=true}
+      c._mods.forEach((m,i)=>{ if(t.length>2 && wordHit(m,t)){ sc+=1.5; h=true; if(!snip) snip=c.mods[i]; } });
+      if(h) hits++;
+    }
+    if(sc>0){ sc += hits/toks.length*6; out.push({c,sc,snip}); }
+  }
+  out.sort((a,b)=>b.sc-a.sc);
+  return out.slice(0,7);
+}
+function renderResults(){
+  const box=$("results"); box.replaceChildren();
+  if(!S.query.trim()) return;
+  const r=search(S.query);
+  if(!r.length){ box.append(el("div","empty","No match — try other words, or browse by category below.")); return; }
+  r.forEach(({c,snip})=>{
+    const b=el("button","res"); b.type="button";
+    const left=el("div");
+    left.append(el("div",null,c.name));
+    left.append(el("div","cat",c.cat));
+    if(snip){ const s=el("div","snip","matches: "+snip.text+" "); s.append(pill(snip.lvl)); left.append(s); }
+    b.append(left);
+    b.onclick=()=>choose(c.id);
+    box.append(b);
+  });
+}
+
+/* ---------- Complaint selection ---------- */
+function choose(id){
+  S.complaint=COMPLAINTS[id]; S.mods.clear();
+  $("results").replaceChildren();
+  renderChosen(); renderMods(); compute();
+  $("modCard").scrollIntoView({behavior:"smooth",block:"start"});
+}
+function renderChosen(){
+  const box=$("chosen"); box.replaceChildren();
+  if(!S.complaint) return;
+  const d=el("div","chosen");
+  const l=el("div"); l.append(el("div","sumtag",S.complaint.cat)); l.append(el("b",null,S.complaint.name));
+  const x=el("button","btn","Change"); x.type="button";
+  x.onclick=()=>{S.complaint=null;S.mods.clear();renderChosen();renderMods();compute();$("q").focus();};
+  d.append(l,x); box.append(d);
+}
+function renderMods(){
+  const box=$("mods"); box.replaceChildren();
+  if(!S.complaint){ box.className="empty"; box.textContent="Choose a chief complaint first."; return; }
+  box.className="mods";
+  const qt=norm(S.query).split(" ").filter(t=>t.length>2 && !STOP.has(t));
+  const mods=[...S.complaint.mods].sort((a,b)=>a.lvl-b.lvl);
+  mods.forEach(m=>{
+    const lab=el("label","opt");
+    const cb=el("input"); cb.type="checkbox"; cb.checked=S.mods.has(m.id);
+    cb.onchange=()=>{ cb.checked?S.mods.add(m.id):S.mods.delete(m.id); lab.classList.toggle("on",cb.checked); compute(); };
+    if(cb.checked) lab.classList.add("on");
+    const nm=norm(m.text);
+    if(qt.some(t=>wordHit(nm,t))) lab.classList.add("hit");
+    lab.append(cb, el("span","txt",m.text), pill(m.lvl));
+    box.append(lab);
+  });
+  const note=el("p","hint","None apply? Leave all unticked — the primary modifiers below and the complaint's baseline level will be used.");
+  note.style.marginTop="8px"; box.append(note);
+  if(/abdominal pain|flank pain|back pain|extremity pain|headache|chest pain/i.test(S.complaint.name)){
+    const n2=el("p","hint","Tip: for this complaint, the Pain modifier in step 3 usually decides the level.");
+    box.append(n2);
+  }
+}
+
+/* ---------- Primary modifiers UI ---------- */
+function renderPrimary(){
+  const box=$("primary"); box.replaceChildren();
+  // Vitals quick entry
+  const v=el("details","pm"); v.open=true;
+  const vs=el("summary"); vs.append(el("span",null,"Quick vitals (auto-suggest)"), el("span","sumtag","optional"));
+  v.append(vs);
+  const vb=el("div","body");
+  const row=el("div","row");
+  const mk=(id,label,ph)=>{ const w=el("label"); w.append(label+" "); const i=el("input"); i.type="number"; i.id=id; i.placeholder=ph; i.inputMode="decimal"; i.oninput=autoVitals; w.append(i); return w; };
+  row.append(mk("vSpo2","SpO₂ %","e.g. 95"), mk("vGcs","GCS","3–15"), mk("vHr","HR","/min"), mk("vSbp","SBP","mmHg"), mk("vTemp","Temp °C","e.g. 38.2"));
+  vb.append(row);
+  const au=el("div","row"); au.id="autoNote"; vb.append(au);
+  vb.append(el("p","hint","Typing SpO₂ / GCS / HR / SBP / temp pre-selects the matching modifier. You can still change it. Full baseline-vitals warnings to be added in the next version."));
+  v.append(vb); box.append(v);
+
+  // Pain
+  const p=el("details","pm"); p.open=true;
+  const ps=el("summary"); ps.append(el("span",null,"Pain assessment"), el("span","sumtag","")); ps.lastChild.id="painTag";
+  p.append(ps);
+  const pb=el("div","body");
+  const pr=el("div","row");
+  const sc=el("label"); sc.append("Pain score 0–10 "); const si=el("input"); si.type="number"; si.min=0; si.max=10; si.id="painScore"; si.oninput=()=>{S.pain.score=si.value;compute();}; sc.append(si);
+  const du=el("label"); du.append("Duration "); const ds=el("select"); ds.id="painDur";
+  [["a","Acute (new, < 1 month)"],["c","Chronic (known, recurring)"]].forEach(([v,t])=>{const o=el("option",null,t);o.value=v;ds.append(o)});
+  ds.onchange=()=>{S.pain.dur=ds.value;compute();}; du.append(ds);
+  const lo=el("label"); lo.id="painLocWrap"; lo.append("Location "); const ls=el("select"); ls.id="painLoc";
+  [["c","Central (head, chest, abdomen, organ, deep compartment)"],["p","Peripheral (skin, soft tissue, limbs, superficial)"]].forEach(([v,t])=>{const o=el("option",null,t);o.value=v;ls.append(o)});
+  ls.onchange=()=>{S.pain.loc=ls.value;compute();}; lo.append(ls);
+  pr.append(sc,du,lo); pb.append(pr);
+  pb.append(el("p","hint","Chronic pain with acute objective signs → triage as acute."));
+  p.append(pb); box.append(p);
+
+  PRIMARY.forEach(g=>{
+    const d=el("details","pm"); d.dataset.g=g.id;
+    const s=el("summary"); const tag=el("span","sumtag",""); tag.id="tag_"+g.id;
+    s.append(el("span",null,g.title), tag); d.append(s);
+    const b=el("div","body");
+    g.opts.forEach(([val,label,lvl,ages])=>{
+      if(ages && ages!==S.age) return;
+      const lab=el("label","opt");
+      const inp=el("input"); inp.type=g.type==="radio"?"radio":"checkbox"; inp.name="pm_"+g.id; inp.value=val;
+      const cur=S.prim[g.id];
+      inp.checked = g.type==="radio" ? (cur===val || (!cur && lvl===null)) : !!(cur && cur.has && cur.has(val));
+      if(inp.checked && lvl!==null) lab.classList.add("on");
+      inp.onchange=()=>{
+        if(g.type==="radio"){ S.prim[g.id]=lvl===null?null:val; b.querySelectorAll(".opt").forEach(o=>o.classList.remove("on")); if(lvl!==null) lab.classList.add("on"); }
+        else { if(!S.prim[g.id]) S.prim[g.id]=new Set(); inp.checked?S.prim[g.id].add(val):S.prim[g.id].delete(val); lab.classList.toggle("on",inp.checked); }
+        compute();
+      };
+      lab.append(inp, el("span","txt",label));
+      if(lvl!==null) lab.append(pill(lvl));
+      b.append(lab);
+    });
+    d.append(b); box.append(d);
+  });
+  $("painLocWrap").style.display = S.age==="p" ? "" : "none";
+}
+
+function setRadio(g,val,why){
+  S.prim[g]=val;
+  const d=document.querySelector('details[data-g="'+g+'"]'); if(!d) return;
+  d.querySelectorAll("input").forEach(i=>{ i.checked = (val?i.value===val:false); i.closest(".opt").classList.toggle("on", i.checked && !!val); });
+  if(!val){ const first=d.querySelector("input"); if(first) first.checked=true; }
+  if(val) d.open=true;
+  return why;
+}
+function autoVitals(){
+  const n=id=>{const v=$(id).value; return v===""?null:Number(v)};
+  const spo2=n("vSpo2"), gcs=n("vGcs"), hr=n("vHr"), sbp=n("vSbp"), t=n("vTemp");
+  const notes=[];
+  if(spo2!=null){
+    const v= spo2<90?"sev": spo2<92?"mod": spo2<=94?"mild": null;
+    const cur=S.prim.resp;
+    const rank={sev:1,mod:2,mild:3};
+    // only raise acuity automatically, never lower a nurse's choice
+    if(v && (!cur || rank[v]<rank[cur])){ setRadio("resp",v); notes.push("SpO₂ "+spo2+"% → respiratory "+(v==="sev"?"severe":v==="mod"?"moderate":"mild")); }
+  }
+  if(gcs!=null && gcs>=3 && gcs<=15){
+    const v= gcs<=9?"unc": gcs<=13?"alt": null;
+    const rank={unc:1,alt:2};
+    if(v && (!S.prim.loc || rank[v]<rank[S.prim.loc])){ setRadio("loc",v); notes.push("GCS "+gcs+" → "+(v==="unc"?"unconscious":"altered LOC")); }
+  }
+  if(S.age==="a" && ((sbp!=null && sbp<=80) || (hr!=null && hr>120))){
+    if(!S.prim.hemo || S.prim.hemo==="lim"){ setRadio("hemo","comp"); notes.push((sbp!=null&&sbp<=80?"SBP "+sbp:"HR "+hr)+" → hemodynamic compromise"); }
+  }
+  const an=$("autoNote"); an.replaceChildren();
+  notes.forEach(x=>an.append(el("span","auto","Auto: "+x)));
+  if(t!=null && (t>=38 || t<36) && !S.prim.temp){ an.append(el("span","auto","Temp "+t+" °C — choose a fever option below")); const d=document.querySelector('details[data-g="temp"]'); if(d) d.open=true; }
+  compute();
+}
+
+/* ---------- Compute ---------- */
+function compute(){
+  const trig=[];
+  if(S.complaint){
+    S.complaint.mods.forEach(m=>{ if(S.mods.has(m.id)) trig.push({lvl:m.lvl,text:m.text,src:"Complaint modifier"}); });
+  }
+  PRIMARY.forEach(g=>{
+    const cur=S.prim[g.id];
+    g.opts.forEach(([val,label,lvl,ages])=>{
+      if(lvl===null || (ages && ages!==S.age)) return;
+      const on = g.type==="radio" ? cur===val : !!(cur && cur.has && cur.has(val));
+      if(on) trig.push({lvl,text:label.split(" — ")[0].split(":")[0],src:g.title});
+    });
+  });
+  const pl=painLevel(S.pain.score===""?null:Number(S.pain.score), S.pain.dur, S.pain.loc, S.age);
+  const pt=$("painTag");
+  if(pl){
+    const sev=Number(S.pain.score)>=8?"Severe":Number(S.pain.score)>=4?"Moderate":"Mild";
+    const txt=sev+" "+S.pain.score+"/10, "+(S.pain.dur==="a"?"acute":"chronic")+(S.age==="p"?", "+(S.pain.loc==="c"?"central":"peripheral"):"");
+    trig.push({lvl:pl,text:txt,src:"Pain"});
+    if(pt){pt.replaceChildren(pill(pl));}
+  } else if(pt) pt.replaceChildren();
+  PRIMARY.forEach(g=>{
+    const tag=$("tag_"+g.id); if(!tag) return;
+    const mine=trig.filter(t=>t.src===g.title);
+    tag.replaceChildren(); if(mine.length) tag.append(pill(Math.min(...mine.map(t=>t.lvl))));
+  });
+
+  let lvl=null, provisional=false;
+  if(trig.length) lvl=Math.min(...trig.map(t=>t.lvl));
+  if(S.complaint){
+    if(lvl==null){ lvl=S.complaint.def; provisional=true; }
+  }
+  trig.sort((a,b)=>a.lvl-b.lvl);
+  S.result={lvl,trig,provisional};
+  renderResult();
+}
+
+function renderResult(){
+  const {lvl,trig,provisional}=S.result;
+  const ov=$("ovr").value; const fin= ov? Number(ov) : lvl;
+  const box=$("lvlBox"); box.className="lvl lv"+(fin||0); box.replaceChildren();
+  if(!fin){
+    box.append(el("div","num","–"), el("div","name","No level yet"), el("div","time", S.complaint?"Select modifiers":"Choose a complaint to start"));
+  } else {
+    box.append(el("div","num","CTAS "+fin), el("div","name",LEVELS[fin].name), el("div","time",LEVELS[fin].time));
+    if(ov) box.append(el("div","prov","Nurse override (suggested: CTAS "+lvl+")"));
+    else if(provisional) box.append(el("div","prov","Provisional — baseline for this complaint. Check the modifiers."));
+  }
+  const mini=$("mini"); mini.className="mini lv"+(fin||0);
+  mini.children[0].textContent = fin ? "CTAS "+fin+" · "+LEVELS[fin].name : "CTAS –";
+  mini.children[1].textContent = fin ? LEVELS[fin].time+(ov?" (override)":provisional?" (provisional)":"") : (S.complaint?"Select modifiers":"Choose a complaint");
+  const w=$("why"); w.replaceChildren();
+  if(S.complaint && provisional && !ov){
+    const li=el("li"); li.append(pill(lvl)); const s=el("span",null,"Baseline level for "+S.complaint.name+" (no modifier selected)"); li.append(s); w.append(li);
+  }
+  trig.forEach((t,i)=>{
+    const li=el("li", t.lvl===lvl?"top":null); li.append(pill(t.lvl));
+    const s=el("span",null,t.text+" "); s.append(el("span","src","· "+t.src)); li.append(s); w.append(li);
+  });
+}
+
+/* ---------- Summary / override / reset ---------- */
+$("ovr").onchange=()=>{ $("ovrWhy").hidden=!$("ovr").value; renderResult(); };
+$("copy").onclick=async()=>{
+  const r=S.result||{}; const ov=$("ovr").value;
+  if(!S.complaint){ toast("Choose a complaint first."); return; }
+  if(ov && !$("ovrWhy").value.trim()){ toast("Please enter the override reason."); $("ovrWhy").focus(); return; }
+  const fin= ov?Number(ov):r.lvl;
+  const lines=[
+    "CTAS TRIAGE — "+new Date().toLocaleString(),
+    "Age group: "+(S.age==="a"?"Adult":"Pediatric"),
+    "Chief complaint: "+S.complaint.name+" ("+S.complaint.cat+")",
+    "Modifiers: "+(r.trig.length? r.trig.map(t=>t.text+" [CTAS "+t.lvl+"]").join("; ") : "none (baseline level used)"),
+    "Suggested level: CTAS "+r.lvl+(r.provisional?" (provisional baseline)":""),
+  ];
+  const v=["vSpo2","vGcs","vHr","vSbp","vTemp"].map(id=>$(id)?$(id).value:"");
+  const vl=[["SpO2",v[0],"%"],["GCS",v[1],""],["HR",v[2],""],["SBP",v[3],""],["Temp",v[4],"C"]].filter(x=>x[1]!=="").map(x=>x[0]+" "+x[1]+x[2]);
+  if(vl.length) lines.splice(3,0,"Vitals: "+vl.join(", "));
+  if(ov) lines.push("NURSE OVERRIDE: CTAS "+ov+" — reason: "+$("ovrWhy").value.trim());
+  lines.push("FINAL: CTAS "+fin+" — "+LEVELS[fin].name+" ("+LEVELS[fin].time+")");
+  const text=lines.join("\n");
+  const cb=$("copybox"); cb.value=text;
+  try{ await navigator.clipboard.writeText(text); cb.hidden=true; toast("Summary copied. Paste it into the patient record."); }
+  catch(e){ cb.hidden=false; cb.focus(); cb.select(); toast("Copy blocked here. Select the text below and copy it."); }
+};
+$("mini").onclick=()=>{ $("lvlBox").scrollIntoView({behavior:"smooth",block:"start"}); };
+function toast(m){ const t=$("toast"); t.textContent=m; clearTimeout(toast._t); toast._t=setTimeout(()=>t.textContent="",4000); }
+function resetAll(){
+  S.complaint=null; S.mods.clear(); S.prim={}; S.pain={score:"",dur:"a",loc:"c"}; S.query="";
+  $("q").value=""; $("ovr").value=""; $("ovrWhy").value=""; $("ovrWhy").hidden=true;
+  $("results").replaceChildren(); renderChosen(); renderMods(); renderPrimary(); compute(); $("q").focus();
+}
+$("reset").onclick=resetAll;
+function setAge(a){
+  S.age=a; $("ageA").classList.toggle("on",a==="a"); $("ageP").classList.toggle("on",a==="p");
+  // drop age-specific choices that no longer apply
+  ["hemo","temp"].forEach(g=>{ const opt=PRIMARY.find(x=>x.id===g).opts.find(o=>o[0]===S.prim[g]); if(opt && opt[3] && opt[3]!==a) S.prim[g]=null; });
+  const keep={score:S.pain.score,dur:S.pain.dur,loc:S.pain.loc};
+  renderPrimary();
+  $("painScore").value=keep.score; $("painDur").value=keep.dur; $("painLoc").value=keep.loc;
+  compute();
+}
+$("ageA").onclick=()=>setAge("a"); $("ageP").onclick=()=>setAge("p");
+
+/* ---------- Browse ---------- */
+(function(){
+  const g=$("catgrid"); let last="";
+  COMPLAINTS.forEach(c=>{
+    if(c.cat!==last){ g.append(el("h4",null,c.cat)); last=c.cat; }
+    const b=el("button",null,c.name); b.type="button"; b.onclick=()=>{ S.query=""; $("q").value=""; choose(c.id); }; g.append(b);
+  });
+})();
+
+$("q").addEventListener("input",e=>{ S.query=e.target.value; renderResults(); if(S.complaint) renderMods(); });
+$("q").addEventListener("keydown",e=>{ if(e.key==="Enter"){ const f=$("results").querySelector(".res"); if(f) f.click(); } });
+
+renderPrimary(); compute();
+if(window.matchMedia("(min-width: 901px)").matches) $("q").focus();
+</script>
+
+</body>
+</html>
